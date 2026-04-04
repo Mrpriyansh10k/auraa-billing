@@ -79,7 +79,15 @@ input,select,textarea{font-family:inherit;outline:none}
 @keyframes pulse-banner{0%,100%{opacity:1}50%{opacity:.85}}
 
 /* ====== CARDS ====== */
-.stats-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:15px;margin-bottom:25px}
+.stats-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:12px;margin-bottom:25px}
+@media(min-width:768px){.stats-grid{grid-template-columns:repeat(3,1fr)}}
+.dashboard-grid{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+@media(max-width:768px){.dashboard-grid{grid-template-columns:1fr}}
+@media(max-width:480px){
+  .stat-card .stat-value{font-size:1.2rem}
+  .stat-card{padding:14px}
+  .stat-card .stat-icon{width:36px;height:36px;font-size:1rem}
+}
 .stat-card{background:var(--bg-card);border:1px solid var(--border);border-radius:var(--radius);padding:20px;transition:var(--transition)}
 .stat-card:hover{transform:translateY(-3px);box-shadow:var(--shadow);border-color:var(--accent)}
 .stat-card .stat-icon{width:45px;height:45px;border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:1.2rem;margin-bottom:12px}
@@ -180,6 +188,12 @@ tr:hover td{background:var(--bg-card-hover)}
 .billing-layout{grid-template-columns:1fr}
 }
 @media(max-width:768px){
+  .billing-layout > div:last-child .card{
+    position:relative !important;
+    top:0 !important;
+  }
+}
+@media(max-width:768px){
 .sidebar{transform:translateX(-100%)}
 .sidebar.open{transform:translateX(0)}
 .main-content{margin-left:0}
@@ -204,7 +218,18 @@ body *{visibility:hidden}
 .print-area .thermal{font-size:11px;max-width:80mm;margin:0 auto}
 .print-area .thermal table th,.print-area .thermal table td{border:none;border-bottom:1px dashed #666;padding:3px 5px}
 }
-
+.pass-wrapper{position:relative}
+.pass-wrapper input{padding-right:45px}
+.pass-eye{
+  position:absolute;
+  right:14px;
+  top:50%;
+  transform:translateY(-50%);
+  cursor:pointer;
+  color:var(--text-muted);
+  font-size:1rem
+}
+.pass-eye:hover{color:var(--accent2)}
 /* Misc */
 .empty-state{text-align:center;padding:40px;color:var(--text-muted)}
 .empty-state i{font-size:3rem;margin-bottom:10px;opacity:.3}
@@ -318,14 +343,14 @@ function renderChart() {
   let data = [];
 
   if (chartType === 'daily') {
-    labels = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-    data = [1200,1900,800,1500,2000,1700,900];
-  }
-
-  else if (chartType === 'weekly') {
-    labels = ['Week 1','Week 2','Week 3','Week 4'];
-    data = [5000,7000,4000,9000];
-  }
+  labels = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  data = [0,0,0,0,0,0,0];
+  // Real data abhi available nahi — chart empty rahega
+}
+else if (chartType === 'weekly') {
+  labels = ['Week 1','Week 2','Week 3','Week 4'];
+  data = [0,0,0,0];
+}
 
   else if (chartType === 'monthly') {
     labels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
@@ -371,7 +396,18 @@ function renderChart() {
     }
   });
 }
+function togglePassVis(inputId, eyeId) {
+  const inp = $(inputId);
+  const eye = $(eyeId);
 
+  if (inp.type === 'password') {
+    inp.type = 'text';
+    eye.className = 'fas fa-eye-slash';
+  } else {
+    inp.type = 'password';
+    eye.className = 'fas fa-eye';
+  }
+}
 function formatCurrency(n) { return '₹' + (Number(n) || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
 function formatDate(d) { if (!d) return '-'; const dt = d.toDate ? d.toDate() : new Date(d); return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }); }
 function formatDateTime(d) { if (!d) return '-'; const dt = d.toDate ? d.toDate() : new Date(d); return dt.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }) + ' ' + dt.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }); }
@@ -402,12 +438,19 @@ function renderLogin() {
         </div>
         <div class="form-group">
           <label>Mobile Number</label>
-          <input type="tel" id="loginMobile" placeholder="Enter mobile number" maxlength="10">
+          <input type="tel" id="loginMobile" placeholder="Enter mobile number" maxlength="10"
+  onkeydown="if(event.key==='Enter') handleLogin()">
         </div>
         <div class="form-group">
-          <label>Password</label>
-          <input type="password" id="loginPassword" placeholder="Enter password">
-        </div>
+  <label>Password</label>
+  <div class="pass-wrapper">
+    <input type="password" id="loginPassword" placeholder="Enter password"
+      onkeydown="if(event.key==='Enter') handleLogin()">
+    <span class="pass-eye" onclick="togglePassVis('loginPassword','loginEye')">
+      <i class="fas fa-eye" id="loginEye"></i>
+    </span>
+  </div>
+</div>
         <button class="btn btn-primary" onclick="handleLogin()"><i class="fas fa-sign-in-alt"></i> Login</button>
         <div class="auth-footer mt-20">
           <p>Don't have an account? <a onclick="renderRegister()">Register Now</a></p>
@@ -423,6 +466,10 @@ async function handleLogin() {
   const pass = $('loginPassword').value;
   if (!mobile || mobile.length !== 10) return toast('Enter valid 10-digit mobile', 'error');
   if (!pass) return toast('Enter password', 'error');
+
+  const btn = document.querySelector('#app .btn-primary');
+  if (btn) { btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Logging in...'; btn.disabled = true; }
+
   try {
     const email = mobile + '@auraa.com';
     const cred = await auth.signInWithEmailAndPassword(email, pass);
@@ -430,6 +477,7 @@ async function handleLogin() {
     await postLoginCheck();
   } catch (e) {
     toast('Login failed: ' + e.message, 'error');
+    if (btn) { btn.innerHTML = '<i class="fas fa-sign-in-alt"></i> Login'; btn.disabled = false; }
   }
 }
 
@@ -447,7 +495,17 @@ function renderRegister() {
         <div class="form-group"><label>Mobile Number</label><input type="tel" id="regMobile" placeholder="10 digit mobile" maxlength="10"></div>
         <div class="form-group"><label>Shop Name</label><input type="text" id="regShopName" placeholder="Your shop name"></div>
         <div class="form-group"><label>Shop Address</label><input type="text" id="regShopAddress" placeholder="Shop address"></div>
-        <div class="form-group"><label>Password</label><input type="password" id="regPass" placeholder="Create password"></div>
+        <div class="form-group">
+  <label>Password</label>
+  <div class="pass-wrapper">
+    <input type="password" id="regPass" placeholder="Create password">
+    
+    <span class="pass-eye" onclick="togglePassVis('regPass','regPassEye')">
+      <i class="fas fa-eye" id="regPassEye"></i>
+    </span>
+
+  </div>
+</div>
         <div class="form-group"><label>Confirm Password</label><input type="password" id="regPassConfirm" placeholder="Confirm password"></div>
         <button class="btn btn-primary" onclick="handleRegister()"><i class="fas fa-user-plus"></i> Register Shop</button>
         <div class="auth-footer mt-20"><p>Already have an account? <a onclick="renderLogin()">Login</a></p></div>
@@ -761,137 +819,100 @@ async function renderDashboard() {
     const uid = currentUser.uid;
     const today = todayStr();
     
-    // ================= MONTHLY DATA =================
-const now = new Date();
-const currentMonth = now.getMonth();
-const currentYear = now.getFullYear();
+    const now = new Date();
+    const currentMonth = now.getMonth();
+    const currentYear = now.getFullYear();
 
-let monthlySales = 0;
-let monthlyPaid = 0;
-let monthlyDue = 0;
-let monthlyProfit = 0;
+    let monthlySales = 0;
+    let monthlyPaid = 0;
+    let monthlyDue = 0;
+    let monthlyProfit = 0;
 
-const allInvoicesSnap = await db.collection('shops')
-  .doc(uid)
-  .collection('invoices')
-  .get();
+    const [allInvoicesSnap, invSnap, stockSnap, allInvSnap, expSnap] = await Promise.all([
+      db.collection('shops').doc(uid).collection('invoices').get(),
+      db.collection('shops').doc(uid).collection('invoices').where('date','==',today).get(),
+      db.collection('shops').doc(uid).collection('stock').get(),
+      db.collection('shops').doc(uid).collection('invoices').where('due','>',0).get(),
+      db.collection('shops').doc(uid).collection('expenses').where('date','==',today).get()
+    ]);
 
-let monthlyData = Array(12).fill(0);
+    let monthlyData = Array(12).fill(0);
 
-allInvoicesSnap.forEach(d => {
-  const data = d.data();
+    allInvoicesSnap.forEach(d => {
+      const data = d.data();
+      const invDate = new Date(data.date + "T00:00:00");
+      const month = invDate.getMonth();
+      profitData[month] = (profitData[month] || 0) + (data.profit || 0);
+      monthlyData[month] += Number(data.grandTotal || 0);
+      if (invDate.getMonth() === currentMonth && invDate.getFullYear() === currentYear) {
+        monthlySales += Number(data.grandTotal || 0);
+        monthlyPaid += Number(data.paid || 0);
+        monthlyDue += Number(data.due || 0);
+        monthlyProfit += Number(data.profit || 0);
+      }
+    });
 
-const invDate = new Date(data.date + "T00:00:00");
-const month = invDate.getMonth();
+    window.monthlyData = monthlyData;
+    setTimeout(() => { renderChart(); }, 200);
 
-profitData[month] = (profitData[month] || 0) + (data.profit || 0);
-
-  // 📊 Graph data
-  monthlyData[month] += Number(data.grandTotal || 0);
-
-  // ✅ Monthly calculation
-  if (
-    invDate.getMonth() === currentMonth &&
-    invDate.getFullYear() === currentYear
-  ) {
-    monthlySales += Number(data.grandTotal || 0);
-    monthlyPaid += Number(data.paid || 0);
-    monthlyDue += Number(data.due || 0);
-    monthlyProfit += Number(data.profit || 0);
-  }
-});
-
-window.monthlyData = monthlyData;
-
-setTimeout(() => {
-  renderChart();
-}, 200);
-
-
-    // Today invoices
-    const invSnap = await db.collection('shops').doc(uid).collection('invoices').where('date', '==', today).get();
     let todaySales = 0, todayBills = 0;
     const recentInvoices = [];
     invSnap.forEach(d => { const data = d.data(); todaySales += Number(data.grandTotal || 0); todayBills++; recentInvoices.push({ id: d.id, ...data }); });
 
-    // Stock
-    const stockSnap = await db.collection('shops').doc(uid).collection('stock').get();
     let totalStock = 0, lowStock = 0;
     const lowStockItems = [];
     stockSnap.forEach(d => { const data = d.data(); totalStock++; if ((data.qty || 0) < 10) { lowStock++; lowStockItems.push({ id: d.id, ...data }); } });
 
-    // Due
-    const allInvSnap = await db.collection('shops').doc(uid).collection('invoices').where('due', '>', 0).get();
     let totalDue = 0;
     allInvSnap.forEach(d => { totalDue += Number(d.data().due || 0); });
 
-    // Expenses
-    const expSnap = await db.collection('shops').doc(uid).collection('expenses').where('date', '==', today).get();
     let todayExp = 0;
     expSnap.forEach(d => { todayExp += Number(d.data().amount || 0); });
 
-// ================= TOP CUSTOMERS =================
-let customerMap = {};
+    let customerMap = {};
+    allInvoicesSnap.forEach(d => {
+      const data = d.data();
+      const name = data.customerName || "Walk-in";
+      if (!customerMap[name]) {
+        customerMap[name] = { name: name, total: 0, visits: 0 };
+      }
+      customerMap[name].total += Number(data.grandTotal || 0);
+      customerMap[name].visits += 1;
+      if (customerMap[name].total > 5000) customerMap[name].vip = true;
+    });
 
-allInvoicesSnap.forEach(d => {
-  const data = d.data();
-  const name = data.customerName || "Walk-in";
+    let topCustomers = Object.values(customerMap)
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 10);
 
-  if (!customerMap[name]) {
-    customerMap[name] = {
-      name: name,
-      total: 0,
-      visits: 0
-    };
-  }
+    let itemMap = {};
+    allInvoicesSnap.forEach(d => {
+      const data = d.data();
+      (data.items || []).forEach(item => {
+        const name = item.name || "Unknown";
+        if (!itemMap[name]) {
+          itemMap[name] = { name: name, qty: 0, total: 0 };
+        }
+        itemMap[name].qty += Number(item.qty || 0);
+        itemMap[name].total += Number(item.total || 0);
+      });
+    });
 
-  customerMap[name].total += Number(data.grandTotal || 0);
-  customerMap[name].visits += 1;
-  
-  if (customerMap[name].total > 5000) {
-  customerMap[name].vip = true;
-}
-  
-});
+    let topItems = Object.values(itemMap)
+      .sort((a, b) => b.qty - a.qty)
+      .slice(0, 5);
 
-let topCustomers = Object.values(customerMap)
-  .sort((a, b) => b.total - a.total)
-  .slice(0, 10);
-  
-  // ================= TOP SELLING ITEMS =================
-let itemMap = {};
+    const best = Math.max(...monthlyData);
+    const low = Math.min(...monthlyData);
+    const avg = Math.round(monthlyData.reduce((a,b)=>a+b,0)/monthlyData.length);
 
-allInvoicesSnap.forEach(d => {
-  const data = d.data();
-
-  (data.items || []).forEach(item => {
-    const name = item.name || "Unknown";
-
-    if (!itemMap[name]) {
-      itemMap[name] = {
-        name: name,
-        qty: 0,
-        total: 0
-      };
-    }
-    
-
-    itemMap[name].qty += Number(item.qty || 0);
-    itemMap[name].total += Number(item.total || 0);
-  });
-});
-
-let topItems = Object.values(itemMap)
-  .sort((a, b) => b.qty - a.qty)
-  .slice(0, 5);
-  
-  const best = Math.max(...monthlyData);
-const low = Math.min(...monthlyData);
-const avg = Math.round(
-  monthlyData.reduce((a,b)=>a+b,0)/monthlyData.length
-);
-  
-    pc.innerHTML = `
+   pc.innerHTML = `
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:20px">
+        <button class="btn btn-primary" onclick="navigate('billing')"><i class="fas fa-plus"></i> New Bill</button>
+        <button class="btn btn-info" onclick="navigate('stock')"><i class="fas fa-boxes-stacked"></i> Add Stock</button>
+        <button class="btn btn-warning" onclick="navigate('payments')"><i class="fas fa-hand-holding-dollar"></i> Dues</button>
+        <button class="btn btn-success" onclick="navigate('expenses')"><i class="fas fa-receipt"></i> Add Expense</button>
+      </div>
       <div class="stats-grid">
         <div class="stat-card"><div class="stat-icon icon-sales"><i class="fas fa-indian-rupee-sign"></i></div><div class="stat-value">${formatCurrency(todaySales)}</div><div class="stat-label">Today Sales</div></div>
         <div class="stat-card"><div class="stat-icon icon-bills"><i class="fas fa-file-invoice"></i></div><div class="stat-value">${todayBills}</div><div class="stat-label">Today Bills</div></div>
@@ -917,17 +938,26 @@ const avg = Math.round(
   <div class="stat-label">Monthly Due</div>
 </div>
       </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:20px">
+      <div class="dashboard-grid">
         <div class="card">
           <div class="card-header"><h3><i class="fas fa-clock"></i> Recent Invoices</h3></div>
-          ${recentInvoices.length === 0 ? '<div class="empty-state"><i class="fas fa-file-circle-xmark"></i><p>No invoices today</p></div>' : `
+          ${recentInvoices.length === 0 ? `<div class="empty-state">
+  <i class="fas fa-file-circle-xmark"></i>
+  <p>Aaj koi bill nahi bana</p>
+  <button class="btn btn-primary btn-sm mt-10" onclick="navigate('billing')">
+    <i class="fas fa-plus"></i> Pehla Bill Banao
+  </button>
+</div>` : `
             <div class="table-wrap"><table><thead><tr><th>Invoice</th><th>Customer</th><th>Amount</th></tr></thead><tbody>
             ${recentInvoices.slice(0, 10).map(inv => `<tr><td>${inv.invoiceNumber || inv.id}</td><td>${inv.customerName || '-'}</td><td>${formatCurrency(inv.grandTotal)}</td></tr>`).join('')}
             </tbody></table></div>`}
         </div>
         <div class="card">
           <div class="card-header"><h3><i class="fas fa-triangle-exclamation"></i> Low Stock Items</h3></div>
-          ${lowStockItems.length === 0 ? '<div class="empty-state"><i class="fas fa-check-circle"></i><p>All stock levels OK</p></div>' : `
+          ${lowStockItems.length === 0 ? `<div class="empty-state">
+  <i class="fas fa-check-circle" style="color:var(--success)"></i>
+  <p>Sab stock theek hai! 👍</p>
+</div>` : `
             <div class="table-wrap"><table><thead><tr><th>Item</th><th>Qty</th></tr></thead><tbody>
             ${lowStockItems.slice(0, 10).map(s => `<tr><td>${s.name}</td><td class="low-stock">${s.qty}</td></tr>`).join('')}
             </tbody></table></div>`}
@@ -1016,11 +1046,15 @@ ${c.vip ? '<span style="margin-left:5px;color:#00ff9d;font-size:12px">👑 VIP</
     <h3><i class="fas fa-chart-line"></i> Sales Analytics</h3>
   </div>
 
-<div style="display:flex; gap:10px; margin-bottom:10px;">
-  <button onclick="changeChart('daily')">Daily</button>
-  <button onclick="changeChart('weekly')">Weekly</button>
-  <button onclick="changeChart('monthly')">Monthly</button>
-  <button onclick="changeChart('profit')">Profit</button>
+<div class="tabs">
+  <div class="tab" onclick="toast('Coming soon!','info')">
+    Daily <span style="font-size:.6rem;background:var(--accent);color:#fff;padding:1px 5px;border-radius:8px;margin-left:3px">Soon</span>
+  </div>
+  <div class="tab" onclick="toast('Coming soon!','info')">
+    Weekly <span style="font-size:.6rem;background:var(--accent);color:#fff;padding:1px 5px;border-radius:8px;margin-left:3px">Soon</span>
+  </div>
+  <div class="tab ${chartType==='monthly'?'active':''}" onclick="changeChart('monthly')">Monthly</div>
+  <div class="tab ${chartType==='profit'?'active':''}" onclick="changeChart('profit')">Profit</div>
 </div>
 
   <canvas id="salesChart" height="120"></canvas>
@@ -1034,10 +1068,27 @@ pc.innerHTML += `
   <div class="card-header">
     <h3><i class="fas fa-brain"></i> Smart Insights</h3>
   </div>
-  <div style="padding:10px; line-height:1.8">
-    <p>🔥 Best Sale: ₹${best}</p>
-    <p>📉 Lowest Sale: ₹${low}</p>
-    <p>📊 Avg Sale: ₹${avg}</p>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;padding:10px">
+    <div style="background:var(--bg-secondary);border-radius:10px;padding:14px;text-align:center">
+      <div style="font-size:1.3rem;font-weight:700;color:var(--success)">${formatCurrency(best)}</div>
+      <div style="font-size:.72rem;color:var(--text-muted);margin-top:4px">🔥 Best Sale</div>
+    </div>
+    <div style="background:var(--bg-secondary);border-radius:10px;padding:14px;text-align:center">
+      <div style="font-size:1.3rem;font-weight:700;color:var(--danger)">${formatCurrency(low)}</div>
+      <div style="font-size:.72rem;color:var(--text-muted);margin-top:4px">📉 Lowest Sale</div>
+    </div>
+    <div style="background:var(--bg-secondary);border-radius:10px;padding:14px;text-align:center">
+      <div style="font-size:1.3rem;font-weight:700;color:var(--info)">${formatCurrency(avg)}</div>
+      <div style="font-size:.72rem;color:var(--text-muted);margin-top:4px">📊 Avg Sale</div>
+    </div>
+    <div style="background:var(--bg-secondary);border-radius:10px;padding:14px;text-align:center">
+      <div style="font-size:1.3rem;font-weight:700;color:var(--accent2)">${formatCurrency(monthlyProfit)}</div>
+      <div style="font-size:.72rem;color:var(--text-muted);margin-top:4px">💰 Monthly Profit</div>
+    </div>
+    <div style="background:var(--bg-secondary);border-radius:10px;padding:14px;text-align:center">
+      <div style="font-size:1.3rem;font-weight:700;color:var(--warning)">${formatCurrency(monthlyDue)}</div>
+      <div style="font-size:.72rem;color:var(--text-muted);margin-top:4px">🧾 Monthly Due</div>
+    </div>
   </div>
 </div>
 `;
@@ -1060,8 +1111,9 @@ async function renderStock() {
     
     let lowStock = items.filter(i => i.qty <= 5).length;
     
-    if (lowStock > 0) {
+    if (lowStock > 0 && !sessionStorage.getItem('lowStockShown')) {
   toast(`${lowStock} items low stock ⚠️`, 'warning');
+  sessionStorage.setItem('lowStockShown', '1');
 }
 
     pc.innerHTML = `
@@ -1082,10 +1134,12 @@ async function renderStock() {
               <td>${formatCurrency(s.mrp)}</td>
               <td>${formatCurrency(s.sp)}</td>
               <td>${formatCurrency(s.cp)}</td>
-              <td class="${(s.qty || 0) < 10 ? 'low-stock' : ''}">${s.qty || 0}</td>
+              <td class="${(s.qty || 0) === 0 ? 'text-danger' : (s.qty || 0) < 10 ? 'low-stock' : ''}">
+  ${(s.qty || 0) === 0 ? '❌ Out of Stock' : s.qty}
+</td>
               <td>
-                <button class="btn btn-info btn-xs" onclick="showStockModal('${s.id}','${encodeURIComponent(JSON.stringify(s))}')"><i class="fas fa-edit"></i></button>
-                <button class="btn btn-danger btn-xs" onclick="deleteStock('${s.id}')"><i class="fas fa-trash"></i></button>
+                <button class="btn btn-info btn-xs" title="Edit Item" onclick="showStockModal('${s.id}','${encodeURIComponent(JSON.stringify(s))}')"><i class="fas fa-edit"></i></button>
+<button class="btn btn-danger btn-xs" title="Delete Item" onclick="deleteStock('${s.id}')"><i class="fas fa-trash"></i></button>
               </td>
             </tr>
           `).join('')}
@@ -1095,9 +1149,6 @@ async function renderStock() {
     `;
   } catch (e) { pc.innerHTML = `<div class="text-danger">Error: ${e.message}</div>`; }
 }
-setTimeout(() => {
-  renderChart();
-}, 300);
 
 function filterStockTable() {
   const q = ($('stockSearch')?.value || '').toLowerCase();
@@ -1143,13 +1194,39 @@ async function saveStock(id) {
   } catch (e) { toast('Error: ' + e.message, 'error'); }
 }
 
+function confirmAction(msg, onYes) {
+  const div = document.createElement('div');
+  div.className = 'modal-overlay active';
+  div.id = 'confirmModal';
+  div.innerHTML = `
+    <div class="modal" style="max-width:360px;text-align:center;padding:30px">
+      <i class="fas fa-exclamation-triangle" style="font-size:2.5rem;color:var(--warning);margin-bottom:15px"></i>
+      <p style="font-size:1rem;margin-bottom:25px;color:var(--text-primary)">${msg}</p>
+      <div style="display:flex;gap:10px;justify-content:center">
+        <button class="btn btn-danger btn-sm" id="confirmYes">
+          <i class="fas fa-trash"></i> Haan, Delete Karo
+        </button>
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('confirmModal').remove()">
+          Cancel
+        </button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(div);
+  document.getElementById('confirmYes').onclick = () => {
+    div.remove();
+    onYes();
+  };
+}
+
 async function deleteStock(id) {
-  if (!confirm('Delete this stock item?')) return;
-  try {
-    await db.collection('shops').doc(currentUser.uid).collection('stock').doc(id).delete();
-    toast('Item deleted', 'success');
-    renderStock();
-  } catch (e) { toast('Error: ' + e.message, 'error'); }
+  confirmAction('Kya aap yeh stock item delete karna chahte hain?', async () => {
+    try {
+      await db.collection('shops').doc(currentUser.uid).collection('stock').doc(id).delete();
+      toast('Item deleted', 'success');
+      renderStock();
+    } catch (e) { toast('Error: ' + e.message, 'error'); }
+  });
 }
 
 // ============================================================
@@ -1183,11 +1260,11 @@ async function autoFillCustomer() {
 
     if (!snap.empty) {
       const data = snap.docs[0].data();
-
       document.getElementById("custName").value = data.customerName || "";
       document.getElementById("custAddress").value = data.customerAddress || "";
-
-      toast("Repeat customer detected ✅", "success");
+      toast("Repeat customer ✅ — details auto-filled", "success");
+    } else {
+      toast("New customer 👋 — pehli baar aa rahe hain", "info");
     }
 
     // 🔥 NEW PART (TOTAL SPEND)
@@ -1270,6 +1347,7 @@ function renderBillingUI() {
             <div class="form-group"><label>Mobile</label><input type="tel" id="custMobile" oninput="autoFillCustomer()" value="${$('custMobile')?.value || ''}" maxlength="10"></div>
           </div>
           <div class="form-group"><label>Address</label><input type="text" id="custAddress" value="${$('custAddress')?.value || ''}"></div>
+          <div class="form-group"><label>Notes (Optional)</label><input type="text" id="billNotes" placeholder="e.g. Advance paid, return pending..." value="${$('billNotes')?.value || ''}"></div>
         </div>
         <div id="custTotal" class="text-muted" style="margin-top:5px">
   Total Spend: ${document.getElementById("custTotal")?.innerText || "₹0"}
@@ -1319,8 +1397,10 @@ function renderBillingUI() {
     ${formatCurrency(due < 0 ? 0 : due)}
   </span>
 </div>
-         <button class="btn btn-success w-full mt-10" id="saveBillBtn" onclick="handleSaveBillClick()">
-<i class="fas fa-save"></i> Save & Print Invoice
+         <button class="btn btn-success w-full mt-10" id="saveBillBtn" 
+  onclick="handleSaveBillClick()"
+  ${cart.length === 0 ? 'disabled style="opacity:0.5;cursor:not-allowed"' : ''}>
+  <i class="fas fa-save"></i> Save & Print Invoice
 </button>
           <button class="btn btn-outline w-full mt-10" onclick="cart=[];renderBillingUI()"><i class="fas fa-times"></i> Clear Cart</button>
         </div>
@@ -1547,6 +1627,7 @@ const invoiceNumber = "INV-" + String(counter).padStart(5, "0");
       customerName: $('custName')?.value?.trim() || '',
       customerMobile: $('custMobile')?.value?.trim() || '',
       customerAddress: $('custAddress')?.value?.trim() || '',
+      notes: $('billNotes')?.value?.trim() || '',
       items: cart.map(c => ({ stockId: c.id, name: c.name, mrp: c.mrp, sp: c.sp, qty: c.cartQty, total: c.sp * c.cartQty })),
       subtotal, discount, gstAmt, grandTotal, paid, due,
       profit: profitCalc,
@@ -1760,8 +1841,6 @@ AURAA BILLING PRO
         <p style="text-align:center;color:#777;font-size:12px;">
           Thank you for your business!<br>
           <p style="text-align:center;color:#777;font-size:12px;">
-Thank you for your business!<br>
-
 Powered by 
 <a href="https://mrpriyansh10k.github.io/auraa-billing/"
 style="color:#6c5ce7;font-weight:bold;text-decoration:none">
@@ -1813,12 +1892,15 @@ function showInvoiceOptionsPopup(inv) {
 onclick="openWhatsAppDirect('${inv.invoiceNumber}','${inv.customerMobile || ''}')">
 <i class="fab fa-whatsapp"></i> Open WhatsApp Chat
 </button>
-  <i class="fab fa-whatsapp"></i> Share PDF to Customer
+
+<button class="btn btn-success w-full mb-10"
+onclick="shareInvoicePDFToCustomer('${inv.invoiceNumber}','${inv.customerMobile || ''}')">
+<i class="fab fa-whatsapp"></i> Share PDF to Customer
 </button>
 
 <button class="btn btn-success w-full"
 onclick="shareInvoiceImageToCustomer('${inv.invoiceNumber}','${inv.customerMobile || ''}')">
-  <i class="fab fa-whatsapp"></i> Share Image to Customer
+<i class="fab fa-whatsapp"></i> Share Image to Customer
 </button>
 
       <div class="text-center mt-20 text-muted" style="font-size:12px">
@@ -2077,9 +2159,14 @@ async function renderHistory() {
           <h3><i class="fas fa-file-invoice"></i> Invoices (${invoices.length})</h3>
           <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
             <input type="text" id="invSearch" placeholder="Search..." style="padding:8px 12px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-primary);width:180px" oninput="filterInvTable()">
-            <input type="date" id="invDateFrom" style="padding:8px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-primary)" onchange="filterInvTable()">
-            <input type="date" id="invDateTo" style="padding:8px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-primary)" onchange="filterInvTable()">
-          </div>
+            <div style="display:flex;align-items:center;gap:6px">
+  <span style="font-size:.8rem;color:var(--text-muted)">From:</span>
+  <input type="date" id="invDateFrom" style="padding:8px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-primary)" onchange="filterInvTable()">
+</div>
+<div style="display:flex;align-items:center;gap:6px">
+  <span style="font-size:.8rem;color:var(--text-muted)">To:</span>
+  <input type="date" id="invDateTo" style="padding:8px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-primary)" onchange="filterInvTable()">
+</div>
         </div>
         <div class="table-wrap">
           <table><thead><tr><th>Invoice #</th><th>Date</th><th>Customer</th><th>Total</th><th>Paid</th><th>Due</th><th>Actions</th></tr></thead>
@@ -2180,29 +2267,27 @@ async function reprintInvoice(id) {
 }
 
 async function deleteInvoice(id) {
-  if (!confirm('Delete this invoice? Stock will be restored.')) return;
-  try {
-    const uid = currentUser.uid;
-    const doc = await db.collection('shops').doc(uid).collection('invoices').doc(id).get();
-    if (!doc.exists) return toast('Not found', 'error');
-    
-    const inv = doc.data();
-lastInvoiceData = inv;
-
-    // Restore stock
-    const batch = db.batch();
-    inv.items.forEach(it => {
-      if (it.stockId) {
-        batch.update(db.collection('shops').doc(uid).collection('stock').doc(it.stockId), {
-          qty: firebase.firestore.FieldValue.increment(it.qty)
-        });
-      }
-    });
-    batch.delete(db.collection('shops').doc(uid).collection('invoices').doc(id));
-    await batch.commit();
-    toast('Invoice deleted, stock restored', 'success');
-    renderHistory();
-  } catch (e) { toast('Error: ' + e.message, 'error'); }
+  confirmAction('Invoice delete hoga aur stock restore hoga. Sure?', async () => {
+    try {
+      const uid = currentUser.uid;
+      const doc = await db.collection('shops').doc(uid).collection('invoices').doc(id).get();
+      if (!doc.exists) return toast('Not found', 'error');
+      const inv = doc.data();
+      lastInvoiceData = inv;
+      const batch = db.batch();
+      inv.items.forEach(it => {
+        if (it.stockId) {
+          batch.update(db.collection('shops').doc(uid).collection('stock').doc(it.stockId), {
+            qty: firebase.firestore.FieldValue.increment(it.qty)
+          });
+        }
+      });
+      batch.delete(db.collection('shops').doc(uid).collection('invoices').doc(id));
+      await batch.commit();
+      toast('Invoice deleted, stock restored', 'success');
+      renderHistory();
+    } catch (e) { toast('Error: ' + e.message, 'error'); }
+  });
 }
 
 // ============================================================
@@ -2226,15 +2311,14 @@ async function renderPayments() {
     const currentMonth = now.getMonth();
     const currentYear = now.getFullYear();
 
-    const snap = await db.collection('shops')
-      .doc(currentUser.uid)
-      .collection('invoices')
-      .get();
+    const [snap, dueSnap] = await Promise.all([
+      db.collection('shops').doc(currentUser.uid).collection('invoices').get(),
+      db.collection('shops').doc(currentUser.uid).collection('invoices').where('due','>',0).get()
+    ]);
 
     snap.forEach(d=>{
       const data = d.data();
       const invDate = new Date(data.date + "T00:00:00");
-
       if (
         invDate.getMonth() === currentMonth &&
         invDate.getFullYear() === currentYear
@@ -2242,12 +2326,6 @@ async function renderPayments() {
         monthlyProfit += Number(data.profit || 0);
       }
     });
-
-    const dueSnap = await db.collection('shops')
-      .doc(currentUser.uid)
-      .collection('invoices')
-      .where('due','>',0)
-      .get();
 
     const dues = [];
     let totalDue = 0;
@@ -2373,12 +2451,13 @@ async function renderExpenses() {
           <button class="btn btn-primary btn-sm" onclick="showExpenseModal()"><i class="fas fa-plus"></i> Add Expense</button>
         </div>
         <div class="table-wrap">
-          <table><thead><tr><th>Date</th><th>Description</th><th>Amount</th><th>Action</th></tr></thead>
+          <table><thead><tr><th>Date</th><th>Category</th><th>Description</th><th>Amount</th><th>Action</th></tr></thead>
           <tbody>
-          ${exps.length === 0 ? '<tr><td colspan="4" class="text-center text-muted">No expenses</td></tr>' : exps.map(e => `
+          ${exps.length === 0 ? '<tr><td colspan="5" class="text-center text-muted">No expenses</td></tr>' : exps.map(e => `
             <tr>
               <td>${e.date}</td>
-              <td>${e.description || '-'}</td>
+<td>${e.category === 'rent' ? '🏠 Rent' : e.category === 'electricity' ? '💡 Electricity' : e.category === 'salary' ? '👷 Salary' : e.category === 'transport' ? '🚗 Transport' : e.category === 'purchase' ? '📦 Purchase' : '📌 Other'}</td>
+<td>${e.description || '-'}</td>
               <td class="text-danger">${formatCurrency(e.amount)}</td>
               <td><button class="btn btn-danger btn-xs" onclick="deleteExpense('${e.id}')"><i class="fas fa-trash"></i></button></td>
             </tr>
@@ -2397,6 +2476,17 @@ function showExpenseModal() {
         <div class="modal-header"><h3>Add Expense</h3><button class="modal-close" onclick="$('expModal').remove()"><i class="fas fa-times"></i></button></div>
         <div class="form-group"><label>Date</label><input type="date" id="expDate" value="${todayStr()}"></div>
         <div class="form-group"><label>Description</label><input type="text" id="expDesc" placeholder="e.g. Electricity Bill"></div>
+        <div class="form-group">
+  <label>Category</label>
+  <select id="expCat" style="width:100%;padding:12px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-primary)">
+    <option value="rent">🏠 Rent</option>
+    <option value="electricity">💡 Electricity</option>
+    <option value="salary">👷 Salary</option>
+    <option value="transport">🚗 Transport</option>
+    <option value="purchase">📦 Purchase</option>
+    <option value="other">📌 Other</option>
+  </select>
+</div>
         <div class="form-group"><label>Amount (₹)</label><input type="number" id="expAmt" placeholder="0"></div>
         <button class="btn btn-primary w-full" onclick="saveExpense()"><i class="fas fa-save"></i> Save Expense</button>
       </div>
@@ -2409,10 +2499,11 @@ async function saveExpense() {
   const date = $('expDate').value;
   const description = $('expDesc').value.trim();
   const amount = Number($('expAmt').value) || 0;
-  if (!description) return toast('Enter description', 'error');
-  if (amount <= 0) return toast('Enter valid amount', 'error');
-  try {
-    await db.collection('shops').doc(currentUser.uid).collection('expenses').add({ date, description, amount });
+const category = $('expCat')?.value || 'other';
+if (!description) return toast('Enter description', 'error');
+if (amount <= 0) return toast('Enter valid amount', 'error');
+try {
+  await db.collection('shops').doc(currentUser.uid).collection('expenses').add({ date, description, amount, category });
     toast('Expense added', 'success');
     $('expModal')?.remove();
     renderExpenses();
@@ -2420,12 +2511,21 @@ async function saveExpense() {
 }
 
 async function deleteExpense(id) {
-  if (!confirm('Delete this expense?')) return;
-  try {
-    await db.collection('shops').doc(currentUser.uid).collection('expenses').doc(id).delete();
-    toast('Expense deleted', 'success');
-    renderExpenses();
-  } catch (e) { toast('Error: ' + e.message, 'error'); }
+  confirmAction('Kya aap yeh expense delete karna chahte hain?', async () => {
+    try {
+      await db.collection('shops')
+        .doc(currentUser.uid)
+        .collection('expenses')
+        .doc(id)
+        .delete();
+
+      toast('Expense deleted', 'success');
+      renderExpenses();
+
+    } catch (e) {
+      toast('Error: ' + e.message, 'error');
+    }
+  });
 }
 
 // ============================================================
@@ -2609,7 +2709,7 @@ async function downloadBackup() {
     const stockSnap = await db.collection('shops').doc(uid).collection('stock').get();
     stockSnap.forEach(d => data.stock.push({ id: d.id, ...d.data() }));
 
-    const invSnap = await db.collection('shops').doc(uid).limit(500);
+    const invSnap = await db.collection('shops').doc(uid).collection('invoices').limit(500).get();
     invSnap.forEach(d => data.invoices.push({ id: d.id, ...d.data() }));
 
     const expSnap = await db.collection('shops').doc(uid).collection('expenses').get();
@@ -2629,49 +2729,45 @@ async function downloadBackup() {
 async function restoreBackup() {
   const file = $('restoreFile').files[0];
   if (!file) return toast('Select a backup file', 'error');
-  if (!confirm('WARNING: This will delete ALL current data and restore from backup. Continue?')) return;
 
-  try {
-    const text = await file.text();
-    const data = JSON.parse(text);
-    const uid = currentUser.uid;
+  confirmAction('⚠️ Yeh sab data delete karke backup se replace karega. Pakka karna chahte ho?', async () => {
+    try {
+      const text = await file.text();
+      const data = JSON.parse(text);
+      const uid = currentUser.uid;
 
-    // Delete current subcollections
-    for (const col of ['stock', 'invoices', 'expenses']) {
-      const snap = await db.collection('shops').doc(uid).collection(col).get();
-      const batch = db.batch();
-      snap.forEach(d => batch.delete(d.ref));
-      await batch.commit();
-    }
+      for (const col of ['stock', 'invoices', 'expenses']) {
+        const snap = await db.collection('shops').doc(uid).collection(col).get();
+        const batch = db.batch();
+        snap.forEach(d => batch.delete(d.ref));
+        await batch.commit();
+      }
 
-    // Restore stock
-    for (const item of (data.stock || [])) {
-      const { id, ...rest } = item;
-      await db.collection('shops').doc(uid).collection('stock').doc(id).set(rest);
-    }
+      for (const item of (data.stock || [])) {
+        const { id, ...rest } = item;
+        await db.collection('shops').doc(uid).collection('stock').doc(id).set(rest);
+      }
 
-    // Restore invoices
-    let maxCounter = 0;
-    for (const item of (data.invoices || [])) {
-      const { id, ...rest } = item;
-      await db.collection('shops').doc(uid).collection('invoices').add(rest);
-      const num = parseInt((rest.invoiceNumber || '').replace('INV-', '')) || 0;
-      if (num > maxCounter) maxCounter = num;
-    }
+      let maxCounter = 0;
+      for (const item of (data.invoices || [])) {
+        const { id, ...rest } = item;
+        await db.collection('shops').doc(uid).collection('invoices').add(rest);
+        const num = parseInt((rest.invoiceNumber || '').replace('INV-', '')) || 0;
+        if (num > maxCounter) maxCounter = num;
+      }
 
-    // Restore expenses
-    for (const item of (data.expenses || [])) {
-      const { id, ...rest } = item;
-      await db.collection('shops').doc(uid).collection('expenses').add(rest);
-    }
+      for (const item of (data.expenses || [])) {
+        const { id, ...rest } = item;
+        await db.collection('shops').doc(uid).collection('expenses').add(rest);
+      }
 
-    // Update invoice counter
-    await db.collection('shops').doc(uid).update({ invoiceCounter: maxCounter });
-    shopData.invoiceCounter = maxCounter;
+      await db.collection('shops').doc(uid).update({ invoiceCounter: maxCounter });
+      shopData.invoiceCounter = maxCounter;
 
-    toast('Backup restored successfully!', 'success');
-    renderDashboard();
-  } catch (e) { toast('Restore failed: ' + e.message, 'error'); console.error(e); }
+      toast('Backup restored successfully!', 'success');
+      renderDashboard();
+    } catch (e) { toast('Restore failed: ' + e.message, 'error'); console.error(e); }
+  });
 }
 
 // ============================================================
@@ -2914,4 +3010,4 @@ auth.onAuthStateChanged(async (user) => {
 renderLogin();
 </script>
 </body>
-                                                                                  </html>
+  </html>
