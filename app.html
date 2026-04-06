@@ -323,78 +323,141 @@ function toast(msg, type = 'info') {
   
   setTimeout(() => { t.style.animation = 'slideOut .3s ease forwards'; setTimeout(() => t.remove(), 300); }, 3500);
 }
-let chartType = 'monthly';
+// ============================================================
+// SMART CHART SYSTEM — Real Time Data
+// ============================================================
+let chartType = 'daily';
 let salesChart = null;
-let profitData = [];
+let allInvoices = [];
+let selWeekStart = null;
+let selMonth = new Date().getMonth();
+let selYear  = new Date().getFullYear();
+const MONTH_NAMES = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
 
 function changeChart(type) {
   chartType = type;
-  renderChart();
+  // Controls dikhao/chhupaao
+  ['dailyCtrl','weekCtrl','monthCtrl','profitCtrl'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.style.display = 'none';
+  });
+  const show = {daily:'dailyCtrl', weekly:'weekCtrl', monthly:'monthCtrl', profit:'profitCtrl'}[type];
+  const showEl = document.getElementById(show);
+  if (showEl) showEl.style.display = 'flex';
+  // Tab active class update
+  document.querySelectorAll('.chart-tab').forEach(t => t.classList.remove('active'));
+  const activeTab = document.querySelector(`.chart-tab[data-type="${type}"]`);
+  if (activeTab) activeTab.classList.add('active');
+  buildChart();
 }
 
-function renderChart() {
-  const canvas = document.getElementById('salesChart');
-  if (!canvas) return;
-
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-
-  let labels = [];
-  let data = [];
+function buildChart() {
+  const now = new Date();
+  let labels = [], data = [];
 
   if (chartType === 'daily') {
-  labels = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
-  data = [0,0,0,0,0,0,0];
-  // Real data abhi available nahi — chart empty rahega
-}
-else if (chartType === 'weekly') {
-  labels = ['Week 1','Week 2','Week 3','Week 4'];
-  data = [0,0,0,0];
-}
+    // Aaj ke 24 ghante — sirf aaj ka, past nahi
+    const todayS = now.toISOString().split('T')[0];
+    labels = Array.from({length:24}, (_,i) => i+':00');
+    data   = Array(24).fill(0);
+    allInvoices.forEach(inv => {
+      if (inv.date === todayS) {
+        let hr = 0;
+        if (inv._createdSec) hr = new Date(inv._createdSec * 1000).getHours();
+        data[hr] += Number(inv.grandTotal || 0);
+      }
+    });
+  }
+
+  else if (chartType === 'weekly') {
+    // Selected week ka Mon-Sun
+    if (!selWeekStart) {
+      const d = new Date(); d.setHours(0,0,0,0);
+      const day = d.getDay();
+      d.setDate(d.getDate() - (day === 0 ? 6 : day - 1));
+      selWeekStart = d.toISOString().split('T')[0];
+    }
+    const mon = new Date(selWeekStart + 'T00:00:00');
+    labels = []; data = Array(7).fill(0);
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(mon); d.setDate(mon.getDate() + i);
+      labels.push(['Mon','Tue','Wed','Thu','Fri','Sat','Sun'][i] + ' ' + d.getDate());
+      const ds = d.toISOString().split('T')[0];
+      allInvoices.forEach(inv => { if (inv.date === ds) data[i] += Number(inv.grandTotal || 0); });
+    }
+    const wl = document.getElementById('weekLabel');
+    if (wl) {
+      const sun = new Date(mon); sun.setDate(mon.getDate() + 6);
+      wl.textContent = mon.getDate()+' '+MONTH_NAMES[mon.getMonth()]+' – '+sun.getDate()+' '+MONTH_NAMES[sun.getMonth()]+' '+sun.getFullYear();
+    }
+  }
 
   else if (chartType === 'monthly') {
-    labels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    data = window.monthlyData || [];
+    // Selected month ke din — sirf us month ke bills
+    const days = new Date(selYear, selMonth+1, 0).getDate();
+    labels = Array.from({length:days}, (_,i) => String(i+1));
+    data   = Array(days).fill(0);
+    allInvoices.forEach(inv => {
+      const d = new Date(inv.date + 'T00:00:00');
+      if (d.getFullYear()===selYear && d.getMonth()===selMonth) data[d.getDate()-1] += Number(inv.grandTotal || 0);
+    });
+    const ml = document.getElementById('monthLabel');
+    if (ml) ml.textContent = MONTH_NAMES[selMonth] + ' ' + selYear;
   }
 
   else if (chartType === 'profit') {
-    labels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
-    data = profitData || [];
+    // Selected month ka profit din by din
+    const days = new Date(selYear, selMonth+1, 0).getDate();
+    labels = Array.from({length:days}, (_,i) => String(i+1));
+    data   = Array(days).fill(0);
+    allInvoices.forEach(inv => {
+      const d = new Date(inv.date + 'T00:00:00');
+      if (d.getFullYear()===selYear && d.getMonth()===selMonth) data[d.getDate()-1] += Number(inv.profit || 0);
+    });
+    const pl = document.getElementById('profitLabel');
+    if (pl) pl.textContent = MONTH_NAMES[selMonth] + ' ' + selYear;
   }
 
-  const gradient = ctx.createLinearGradient(0, 0, 0, 300);
-  gradient.addColorStop(0, "rgba(108,92,231,0.6)");
-  gradient.addColorStop(1, "rgba(108,92,231,0)");
+  drawChart(labels, data);
+}
 
-  if (salesChart) {
-    salesChart.destroy();
-  }
-
+function drawChart(labels, data) {
+  const canvas = document.getElementById('salesChart');
+  if (!canvas) return;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+  const isProfit = chartType === 'profit';
+  const c = isProfit ? '0,184,148' : '108,92,231';
+  const grad = ctx.createLinearGradient(0,0,0,260);
+  grad.addColorStop(0, `rgba(${c},0.55)`);
+  grad.addColorStop(1, `rgba(${c},0)`);
+  if (salesChart) salesChart.destroy();
   salesChart = new Chart(ctx, {
-    type: 'line',
-    data: {
-      labels,
-      datasets: [{
-        label: chartType.toUpperCase(),
-        data,
-        tension: 0.4,
-        fill: true,
-        backgroundColor: gradient,
-        borderColor: "#6c5ce7"
-      }]
-    },
+    type: 'bar',
+    data: { labels, datasets: [{ label: chartType==='daily'?'Aaj ki Sale':chartType==='weekly'?'Weekly Sale':chartType==='monthly'?'Monthly Sale':'Monthly Profit', data, backgroundColor: grad, borderColor:`rgba(${c},1)`, borderWidth:1, borderRadius:4 }] },
     options: {
-      plugins: {
-        legend: {
-          labels: { color: "#fff" }
-        }
-      },
+      responsive: true,
+      plugins: { legend: { labels: { color:'#ccc', font:{size:11} } }, tooltip: { callbacks: { label: c => '₹'+Number(c.raw).toLocaleString('en-IN') } } },
       scales: {
-        x: { ticks: { color: "#aaa" } },
-        y: { ticks: { color: "#aaa" } }
+        x: { ticks:{color:'#888',font:{size:10}}, grid:{color:'rgba(255,255,255,0.04)'} },
+        y: { beginAtZero:true, ticks:{color:'#888', callback:v=>'₹'+v.toLocaleString('en-IN')}, grid:{color:'rgba(255,255,255,0.06)'} }
       }
     }
   });
+}
+
+function changeWeek(delta) {
+  if (!selWeekStart) { const d=new Date(); d.setHours(0,0,0,0); const day=d.getDay(); d.setDate(d.getDate()-(day===0?6:day-1)); selWeekStart=d.toISOString().split('T')[0]; }
+  const d = new Date(selWeekStart+'T00:00:00'); d.setDate(d.getDate()+delta*7);
+  selWeekStart = d.toISOString().split('T')[0];
+  buildChart();
+}
+
+function changeMonthYear(mD, yD) {
+  selMonth += mD; selYear += yD;
+  if (selMonth>11){selMonth=0;selYear++;}
+  if (selMonth<0){selMonth=11;selYear--;}
+  buildChart();
 }
 function togglePassVis(inputId, eyeId) {
   const inp = $(inputId);
@@ -852,8 +915,14 @@ async function renderDashboard() {
       }
     });
 
-    window.monthlyData = monthlyData;
-    setTimeout(() => { renderChart(); }, 200);
+    // allInvoices fill karo chart ke liye
+allInvoices = [];
+allInvoicesSnap.forEach(d => {
+  const inv = d.data();
+  if (inv.createdAt && inv.createdAt.seconds) inv._createdSec = inv.createdAt.seconds;
+  allInvoices.push(inv);
+});
+setTimeout(() => { buildChart(); }, 200);
 
     let todaySales = 0, todayBills = 0;
     const recentInvoices = [];
@@ -1046,15 +1115,33 @@ ${c.vip ? '<span style="margin-left:5px;color:#00ff9d;font-size:12px">👑 VIP</
     <h3><i class="fas fa-chart-line"></i> Sales Analytics</h3>
   </div>
 
-<div class="tabs">
-  <div class="tab" onclick="toast('Coming soon!','info')">
-    Daily <span style="font-size:.6rem;background:var(--accent);color:#fff;padding:1px 5px;border-radius:8px;margin-left:3px">Soon</span>
+<div style="margin-bottom:14px">
+  <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+    <div class="tab chart-tab ${chartType==='daily'?'active':''}"   data-type="daily"   onclick="changeChart('daily')">📅 Aaj</div>
+    <div class="tab chart-tab ${chartType==='weekly'?'active':''}"  data-type="weekly"  onclick="changeChart('weekly')">📆 Week</div>
+    <div class="tab chart-tab ${chartType==='monthly'?'active':''}" data-type="monthly" onclick="changeChart('monthly')">🗓️ Month</div>
+    <div class="tab chart-tab ${chartType==='profit'?'active':''}"  data-type="profit"  onclick="changeChart('profit')">💰 Profit</div>
   </div>
-  <div class="tab" onclick="toast('Coming soon!','info')">
-    Weekly <span style="font-size:.6rem;background:var(--accent);color:#fff;padding:1px 5px;border-radius:8px;margin-left:3px">Soon</span>
+  <div id="dailyCtrl"  style="display:flex;align-items:center;gap:8px;color:var(--text-muted);font-size:.82rem">📅 Aaj ka real-time data</div>
+  <div id="weekCtrl"   style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
+    <button class="btn btn-outline btn-sm" onclick="changeWeek(-1)">◀ Pichla</button>
+    <span id="weekLabel" style="color:var(--accent2);font-weight:600;font-size:.85rem"></span>
+    <button class="btn btn-outline btn-sm" onclick="changeWeek(1)">Agla ▶</button>
   </div>
-  <div class="tab ${chartType==='monthly'?'active':''}" onclick="changeChart('monthly')">Monthly</div>
-  <div class="tab ${chartType==='profit'?'active':''}" onclick="changeChart('profit')">Profit</div>
+  <div id="monthCtrl"  style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
+    <button class="btn btn-outline btn-sm" onclick="changeMonthYear(-1,0)">◀</button>
+    <span id="monthLabel" style="color:var(--accent2);font-weight:600;font-size:.85rem"></span>
+    <button class="btn btn-outline btn-sm" onclick="changeMonthYear(1,0)">▶</button>
+    <button class="btn btn-outline btn-sm" onclick="changeMonthYear(0,-1)" style="font-size:.75rem">◀ Year</button>
+    <button class="btn btn-outline btn-sm" onclick="changeMonthYear(0,1)"  style="font-size:.75rem">Year ▶</button>
+  </div>
+  <div id="profitCtrl" style="display:none;align-items:center;gap:8px;flex-wrap:wrap">
+    <button class="btn btn-outline btn-sm" onclick="changeMonthYear(-1,0)">◀</button>
+    <span id="profitLabel" style="color:var(--success);font-weight:600;font-size:.85rem"></span>
+    <button class="btn btn-outline btn-sm" onclick="changeMonthYear(1,0)">▶</button>
+    <button class="btn btn-outline btn-sm" onclick="changeMonthYear(0,-1)" style="font-size:.75rem">◀ Year</button>
+    <button class="btn btn-outline btn-sm" onclick="changeMonthYear(0,1)"  style="font-size:.75rem">Year ▶</button>
+  </div>
 </div>
 
   <canvas id="salesChart" height="120"></canvas>
