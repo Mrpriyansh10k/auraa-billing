@@ -252,6 +252,9 @@ body *{visibility:hidden}
   background: white !important;
 }
 </style>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx/dist/xlsx.full.min.js"></script>
 </head>
 <body>
 
@@ -891,12 +894,13 @@ async function renderDashboard() {
     let monthlyDue = 0;
     let monthlyProfit = 0;
 
-    const [allInvoicesSnap, invSnap, stockSnap, allInvSnap, expSnap] = await Promise.all([
+    const [allInvoicesSnap, invSnap, stockSnap, allInvSnap, expSnap, allExpensesSnap] = await Promise.all([
       db.collection('shops').doc(uid).collection('invoices').get(),
       db.collection('shops').doc(uid).collection('invoices').where('date','==',today).get(),
       db.collection('shops').doc(uid).collection('stock').get(),
       db.collection('shops').doc(uid).collection('invoices').where('due','>',0).get(),
-      db.collection('shops').doc(uid).collection('expenses').where('date','==',today).get()
+      db.collection('shops').doc(uid).collection('expenses').where('date','==',today).get(),
+      db.collection('shops').doc(uid).collection('expenses').get()
     ]);
 
     let monthlyData = Array(12).fill(0);
@@ -943,16 +947,32 @@ setTimeout(() => { buildChart(); }, 200);
       const data = d.data();
       const name = data.customerName || "Walk-in";
       if (!customerMap[name]) {
-        customerMap[name] = { name: name, total: 0, visits: 0 };
+        customerMap[name] = { name: name, total: 0, visits: 0, lastDate: data.date || null };
       }
       customerMap[name].total += Number(data.grandTotal || 0);
       customerMap[name].visits += 1;
       if (customerMap[name].total > 5000) customerMap[name].vip = true;
+      if (data.date && (!customerMap[name].lastDate || data.date > customerMap[name].lastDate)) {
+        customerMap[name].lastDate = data.date;
+      }
     });
 
-    let topCustomers = Object.values(customerMap)
+    // ---- Customer Intelligence ----
+    const namedCustomers = Object.values(customerMap).filter(c => c.name !== 'Walk-in');
+    const totalNamedCustomers = namedCustomers.length;
+    const repeatCustomers = namedCustomers.filter(c => c.visits > 1).length;
+    const repeatRate = totalNamedCustomers > 0 ? (repeatCustomers / totalNamedCustomers) * 100 : 0;
+
+    const totalBillsAllTime = allInvoicesSnap.size;
+    const totalSalesAllTime = Object.values(customerMap).reduce((s, c) => s + c.total, 0);
+    const avgOrderValue = totalBillsAllTime > 0 ? totalSalesAllTime / totalBillsAllTime : 0;
+
+    const winBackCustomers = namedCustomers
+      .filter(c => c.total > 1000 && c.lastDate)
+      .map(c => ({ ...c, daysSince: Math.round((new Date(today) - new Date(c.lastDate)) / 86400000) }))
+      .filter(c => c.daysSince >= 30)
       .sort((a, b) => b.total - a.total)
-      .slice(0, 10);
+      .slice(0, 5);
 
     let itemMap = {};
     allInvoicesSnap.forEach(d => {
@@ -970,7 +990,77 @@ setTimeout(() => { buildChart(); }, 200);
     let topItems = Object.values(itemMap)
       .sort((a, b) => b.qty - a.qty)
       .slice(0, 5);
+// ---- AI Business Intelligence (uses existing data only) ----
+    let allStockItems = [];
+    stockSnap.forEach(d => { allStockItems.push({ id: d.id, ...d.data() }); });
 
+    const soldItemNames = Object.keys(itemMap);
+    const deadStockItems = allStockItems.filter(s => (s.qty || 0) > 0 && !soldItemNames.includes(s.name));
+    const slowMovingItems = allStockItems.filter(s => {
+      const sold = itemMap[s.name];
+      return (s.qty || 0) > 0 && sold && sold.qty > 0 && sold.qty <= 2;
+    });
+
+    const collectionRate = monthlySales > 0 ? (monthlyPaid / monthlySales) * 100 : 100;
+    const profitMargin   = monthlySales > 0 ? (monthlyProfit / monthlySales) * 100 : 0;
+    const stockHealthPct = totalStock > 0 ? ((totalStock - lowStock) / totalStock) * 100 : 100;
+    const dueRiskPct     = monthlySales > 0 ? Math.min((totalDue / monthlySales) * 100, 100) : 0;
+
+    let healthScore = Math.round(
+      (collectionRate * 0.30) +
+      (Math.min(profitMargin, 100) * 0.30) +
+      (stockHealthPct * 0.20) +
+      ((100 - dueRiskPct) * 0.20)
+    );
+    healthScore = Math.max(0, Math.min(100, healthScore));
+
+    let healthLabel = 'Needs Attention', healthColor = 'var(--warning)';
+    if (healthScore >= 80) { healthLabel = 'Excellent'; healthColor = 'var(--success)'; }
+    else if (healthScore >= 60) { healthLabel = 'Good'; healthColor = 'var(--info)'; }
+    else if (healthScore < 40) { healthLabel = 'Critical'; healthColor = 'var(--danger)'; }
+
+    let aiRecommendations = [];
+    if (lowStock > 0) aiRecommendations.push(`⚠️ ${lowStock} item(s) running low — restock soon to avoid lost sales.`);
+    if (deadStockItems.length > 0) aiRecommendations.push(`📦 ${deadStockItems.length} item(s) haven't sold at all — consider a discount or bundle.`);
+    if (dueRiskPct > 30) aiRecommendations.push(`💸 Pending dues are ${dueRiskPct.toFixed(0)}% of this month's sales — follow up with customers.`);
+    if (profitMargin < 15 && monthlySales > 0) aiRecommendations.push(`📉 Profit margin is only ${profitMargin.toFixed(1)}% — review pricing or costs.`);
+    let topCustomers = Object.values(customerMap)
+  .sort((a, b) => b.total - a.total)
+  .slice(0, 10);
+    if (topCustomers[0]) aiRecommendations.push(`👑 ${topCustomers[0].name} is your top customer — a loyalty offer could boost repeat visits.`);
+    if (aiRecommendations.length === 0) aiRecommendations.push('✅ Everything looks healthy right now — keep it up!');
+    // ---- Sales Prediction (based on last 3 months' real history) ----
+    const mIdx = (offset) => ((currentMonth - offset) % 12 + 12) % 12;
+    const m1 = monthlyData[mIdx(1)] || 0; // last month
+    const m2 = monthlyData[mIdx(2)] || 0; // 2 months ago
+    const m3 = monthlyData[mIdx(3)] || 0; // 3 months ago
+    const recentAvg = (m1 + m2 + m3) / 3;
+
+    let growthRate = 0;
+    if (m2 > 0) growthRate = (m1 - m2) / m2;
+    growthRate = Math.max(-0.5, Math.min(growthRate, 0.5)); // clamp to ±50% so one odd month doesn't skew it
+
+    let predictedNextMonth = recentAvg > 0 ? Math.round(recentAvg * (1 + growthRate)) : monthlySales;
+
+    let trendLabel = 'Stable ➡️', trendColor = 'var(--info)';
+    if (growthRate > 0.05) { trendLabel = 'Growing 📈'; trendColor = 'var(--success)'; }
+    else if (growthRate < -0.05) { trendLabel = 'Declining 📉'; trendColor = 'var(--danger)'; }
+
+    const hasEnoughHistory = (m1 > 0 || m2 > 0 || m3 > 0);
+
+    // ---- Cash Flow Snapshot (this month, real numbers only) ----
+    const cashInPct = monthlySales > 0 ? Math.min((monthlyPaid / monthlySales) * 100, 100) : 0;
+    const cashDuePct = 100 - cashInPct;
+    // ---- Real Monthly Cash Flow (income − actual expenses, confirmed via date field) ----
+    const monthPrefix = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
+    let monthlyExpenses = 0;
+    allExpensesSnap.forEach(d => {
+      const data = d.data();
+      if ((data.date || '').startsWith(monthPrefix)) monthlyExpenses += Number(data.amount || 0);
+    });
+
+    const netCashFlow = monthlyPaid - monthlyExpenses;
+    const cashFlowPositive = netCashFlow >= 0;
     const best = Math.max(...monthlyData);
     const low = Math.min(...monthlyData);
     const avg = Math.round(monthlyData.reduce((a,b)=>a+b,0)/monthlyData.length);
@@ -981,6 +1071,25 @@ setTimeout(() => { buildChart(); }, 200);
         <button class="btn btn-info" onclick="navigate('stock')"><i class="fas fa-boxes-stacked"></i> Add Stock</button>
         <button class="btn btn-warning" onclick="navigate('payments')"><i class="fas fa-hand-holding-dollar"></i> Dues</button>
         <button class="btn btn-success" onclick="navigate('expenses')"><i class="fas fa-receipt"></i> Add Expense</button>
+      </div>
+      <div class="card" style="border-left:4px solid ${healthColor};margin-bottom:20px">
+        <div class="card-header">
+          <h3><i class="fas fa-heart-pulse"></i> Business Health Score</h3>
+          <span style="color:${healthColor};font-weight:700">${healthLabel}</span>
+        </div>
+        <div style="display:flex;align-items:center;gap:20px;flex-wrap:wrap;padding:6px 0">
+          <div style="font-size:2.4rem;font-weight:800;color:${healthColor}">${healthScore}<span style="font-size:1rem;color:var(--text-muted)">/100</span></div>
+          <div style="flex:1;min-width:200px">
+            <div style="height:10px;background:var(--bg-secondary);border-radius:6px;overflow:hidden">
+              <div style="width:${healthScore}%;height:100%;background:${healthColor};transition:width .4s"></div>
+            </div>
+            <div style="display:flex;justify-content:space-between;margin-top:8px;font-size:.72rem;color:var(--text-muted);flex-wrap:wrap;gap:6px">
+              <span>💳 Collection ${collectionRate.toFixed(0)}%</span>
+              <span>📈 Margin ${profitMargin.toFixed(0)}%</span>
+              <span>📦 Stock ${stockHealthPct.toFixed(0)}%</span>
+            </div>
+          </div>
+        </div>
       </div>
       <div class="stats-grid">
         <div class="stat-card"><div class="stat-icon icon-sales"><i class="fas fa-indian-rupee-sign"></i></div><div class="stat-value">${formatCurrency(todaySales)}</div><div class="stat-label">Today Sales</div></div>
@@ -1181,6 +1290,106 @@ pc.innerHTML += `
 `;
 
   } catch (e) {
+    pc.innerHTML += `
+<div class="dashboard-grid">
+  <div class="card">
+    <div class="card-header"><h3><i class="fas fa-robot"></i> AI Recommendations</h3></div>
+    <div style="display:flex;flex-direction:column;gap:10px;padding:6px 0">
+      ${aiRecommendations.map(r => `<div style="background:var(--bg-secondary);border-radius:10px;padding:12px 14px;font-size:.85rem;line-height:1.4">${r}</div>`).join('')}
+    </div>
+  </div>
+  <div class="card">
+    <div class="card-header"><h3><i class="fas fa-box-archive"></i> Dead & Slow Moving Stock</h3></div>
+    ${deadStockItems.length === 0 && slowMovingItems.length === 0 ? `
+      <div class="empty-state"><i class="fas fa-check-circle" style="color:var(--success)"></i><p>No dead or slow moving stock 👍</p></div>
+    ` : `
+      <div class="table-wrap"><table><thead><tr><th>Item</th><th>Qty in Stock</th><th>Status</th></tr></thead><tbody>
+        ${deadStockItems.slice(0, 5).map(s => `<tr><td>${s.name}</td><td>${s.qty}</td><td><span class="badge badge-danger">Dead Stock</span></td></tr>`).join('')}
+        ${slowMovingItems.slice(0, 5).map(s => `<tr><td>${s.name}</td><td>${s.qty}</td><td><span class="badge badge-warning">Slow Moving</span></td></tr>`).join('')}
+      </tbody></table></div>
+    `}
+  </div>
+</div>
+`;
+pc.innerHTML += `
+<div class="dashboard-grid">
+  <div class="card">
+    <div class="card-header">
+      <h3><i class="fas fa-chart-line"></i> Sales Prediction</h3>
+      <span style="color:${trendColor};font-weight:700">${trendLabel}</span>
+    </div>
+    ${!hasEnoughHistory ? `
+      <div class="empty-state"><i class="fas fa-hourglass-half"></i><p>Need a bit more sales history for an accurate prediction</p></div>
+    ` : `
+      <div style="text-align:center;padding:10px 0">
+        <div style="font-size:1.8rem;font-weight:800;color:${trendColor}">${formatCurrency(predictedNextMonth)}</div>
+        <div style="font-size:.75rem;color:var(--text-muted);margin-top:4px">Projected sales next month</div>
+      </div>
+      <div style="display:flex;justify-content:space-around;margin-top:10px;font-size:.75rem;color:var(--text-secondary)">
+        <span>3mo ago: ${formatCurrency(m3)}</span>
+        <span>2mo ago: ${formatCurrency(m2)}</span>
+        <span>Last mo: ${formatCurrency(m1)}</span>
+      </div>
+    `}
+  </div>
+  <div class="card">
+    <div class="card-header"><h3><i class="fas fa-wallet"></i> Cash Flow Snapshot</h3></div>
+    <div style="padding:6px 0">
+      <div style="display:flex;justify-content:space-between;font-size:.85rem;margin-bottom:6px">
+        <span>💰 Received: ${formatCurrency(monthlyPaid)}</span>
+        <span>⏳ Pending: ${formatCurrency(monthlyDue)}</span>
+      </div>
+      <div style="height:10px;background:var(--bg-secondary);border-radius:6px;overflow:hidden;display:flex">
+        <div style="width:${cashInPct}%;height:100%;background:var(--success)"></div>
+        <div style="width:${cashDuePct}%;height:100%;background:var(--warning)"></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:.72rem;color:var(--text-muted);margin-top:6px">
+        <span>${cashInPct.toFixed(0)}% collected</span>
+        <span>${cashDuePct.toFixed(0)}% pending</span>
+      </div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);text-align:center">
+        <div style="font-size:1.1rem;font-weight:700;color:var(--danger)">${formatCurrency(totalDue)}</div>
+        <div style="font-size:.72rem;color:var(--text-muted)">Total outstanding (all-time)</div>
+      </div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);text-align:center">
+        <div style="font-size:1.1rem;font-weight:700;color:var(--danger)">${formatCurrency(totalDue)}</div>
+        <div style="font-size:.72rem;color:var(--text-muted)">Total outstanding (all-time)</div>
+      </div>
+      <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--border);text-align:center">
+        <div style="font-size:1.1rem;font-weight:700;color:${cashFlowPositive ? 'var(--success)' : 'var(--danger)'}">${cashFlowPositive ? '+' : ''}${formatCurrency(netCashFlow)}</div>
+        <div style="font-size:.72rem;color:var(--text-muted)">Net cash flow this month (received ${formatCurrency(monthlyPaid)} − spent ${formatCurrency(monthlyExpenses)})</div>
+      </div>
+    </div>
+  </div>
+</div>
+`;
+      pc.innerHTML += `
+<div class="card">
+  <div class="card-header"><h3><i class="fas fa-users"></i> Customer Intelligence</h3></div>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:12px;padding:10px 10px 20px">
+    <div style="background:var(--bg-secondary);border-radius:10px;padding:14px;text-align:center">
+      <div style="font-size:1.3rem;font-weight:700;color:var(--accent2)">${repeatRate.toFixed(0)}%</div>
+      <div style="font-size:.72rem;color:var(--text-muted);margin-top:4px">🔁 Repeat Customer Rate</div>
+    </div>
+    <div style="background:var(--bg-secondary);border-radius:10px;padding:14px;text-align:center">
+      <div style="font-size:1.3rem;font-weight:700;color:var(--info)">${formatCurrency(avgOrderValue)}</div>
+      <div style="font-size:.72rem;color:var(--text-muted);margin-top:4px">🧾 Avg Order Value</div>
+    </div>
+    <div style="background:var(--bg-secondary);border-radius:10px;padding:14px;text-align:center">
+      <div style="font-size:1.3rem;font-weight:700;color:var(--success)">${totalNamedCustomers}</div>
+      <div style="font-size:.72rem;color:var(--text-muted);margin-top:4px">👤 Known Customers</div>
+    </div>
+  </div>
+  <div class="card-header" style="padding:0 10px"><h3 style="font-size:.95rem"><i class="fas fa-arrow-rotate-left"></i> Win-Back Opportunities</h3></div>
+  ${winBackCustomers.length === 0 ? `
+    <div class="empty-state" style="padding:20px"><i class="fas fa-check-circle" style="color:var(--success)"></i><p>No valuable customers going quiet right now 👍</p></div>
+  ` : `
+    <div class="table-wrap"><table><thead><tr><th>Customer</th><th>Total Spend</th><th>Last Visit</th></tr></thead><tbody>
+      ${winBackCustomers.map(c => `<tr><td>${c.name}</td><td>${formatCurrency(c.total)}</td><td><span class="badge badge-warning">${c.daysSince} days ago</span></td></tr>`).join('')}
+    </tbody></table></div>
+  `}
+</div>
+`;
     pc.innerHTML = `<div class="text-center text-danger">Error loading dashboard: ${e.message}</div>`;
   }
 }
@@ -1210,6 +1419,22 @@ async function renderStock() {
           <div style="display:flex;gap:10px;flex-wrap:wrap">
             <input type="text" id="stockSearch" placeholder="Search items..." style="padding:8px 12px;background:var(--bg-secondary);border:1px solid var(--border);border-radius:var(--radius-sm);color:var(--text-primary);width:200px" oninput="filterStockTable()">
             <button class="btn btn-primary btn-sm" onclick="showStockModal()"><i class="fas fa-plus"></i> Add Item</button>
+            <button class="btn btn-success btn-sm"
+onclick="exportStockExcel()">
+<i class="fas fa-file-excel"></i> Export
+</button>
+
+<button class="btn btn-warning btn-sm"
+onclick="document.getElementById('excelFile').click()">
+<i class="fas fa-upload"></i> Import
+</button>
+
+<input
+type="file"
+id="excelFile"
+accept=".xlsx,.xls"
+style="display:none"
+onchange="importStockExcel(event)">
           </div>
         </div>
         <div class="table-wrap">
@@ -1258,6 +1483,14 @@ function showStockModal(id, dataStr) {
           <div class="form-group"><label>Cost Price (₹)</label><input type="number" id="sCp" value="${data.cp || ''}"></div>
           <div class="form-group"><label>Quantity</label><input type="number" id="sQty" value="${data.qty || 0}"></div>
         </div>
+        <div class="form-group">
+    <label>Barcode</label>
+    <input
+        type="text"
+        id="sBarcode"
+        value="${data.barcode || ''}"
+        placeholder="Scan or Enter Barcode">
+</div>
         <button class="btn btn-primary" onclick="saveStock('${id || ''}')">${isEdit ? 'Update' : 'Add'} Item</button>
       </div>
     </div>
@@ -1271,14 +1504,151 @@ async function saveStock(id) {
   const sp = Number($('sSp').value) || 0;
   const cp = Number($('sCp').value) || 0;
   const qty = Number($('sQty').value) || 0;
+  const barcode = $('sBarcode').value.trim();
   if (!name) return toast('Enter item name', 'error');
   try {
     const col = db.collection('shops').doc(currentUser.uid).collection('stock');
-    if (id) { await col.doc(id).update({ name, mrp, sp, cp, qty }); toast('Item updated', 'success'); }
-    else { await col.add({ name, mrp, sp, cp, qty }); toast('Item added', 'success'); }
+    if (id) { await col.doc(id).update({
+  name,
+  mrp,
+  sp,
+  cp,
+  qty,
+  barcode
+}); toast('Item updated', 'success'); }
+    else {
+    await col.add({
+        name,
+        mrp,
+        sp,
+        cp,
+        qty,
+        barcode
+    });
+
+    toast('Item added', 'success');
+}
     $('stockModal')?.remove();
     renderStock();
   } catch (e) { toast('Error: ' + e.message, 'error'); }
+}
+
+async function exportStockExcel() {
+
+    try {
+
+        const snap = await db
+            .collection("shops")
+            .doc(currentUser.uid)
+            .collection("stock")
+            .get();
+
+        const data = [];
+
+        snap.forEach(doc => {
+
+            const p = doc.data();
+
+            data.push({
+                Name: p.name || "",
+                Barcode: p.barcode || "",
+                MRP: p.mrp || 0,
+                SellingPrice: p.sp || 0,
+                CostPrice: p.cp || 0,
+                Quantity: p.qty || 0
+            });
+
+        });
+
+        const ws = XLSX.utils.json_to_sheet(data);
+        const wb = XLSX.utils.book_new();
+
+        XLSX.utils.book_append_sheet(wb, ws, "Stock");
+
+        XLSX.writeFile(wb, "Stock.xlsx");
+
+        toast("Stock Exported Successfully","success");
+
+    } catch(e){
+
+        console.error(e);
+
+        toast("Export Failed","error");
+
+    }
+
+}
+
+async function importStockExcel(event){
+
+try{
+
+const file=event.target.files[0];
+
+if(!file){
+toast("Please select Excel file","warning");
+return;
+}
+
+const reader=new FileReader();
+
+reader.onload=async function(e){
+
+const data=new Uint8Array(e.target.result);
+
+const workbook=XLSX.read(data,{type:"array"});
+
+const sheet=workbook.Sheets[workbook.SheetNames[0]];
+
+const rows=XLSX.utils.sheet_to_json(sheet);
+
+const stockRef=db
+.collection("shops")
+.doc(currentUser.uid)
+.collection("stock");
+
+let imported=0;
+
+for(const item of rows){
+
+if(!item.Name) continue;
+
+await stockRef.add({
+
+name:item.Name||"",
+
+barcode:item.Barcode||"",
+
+mrp:Number(item.MRP)||0,
+
+sp:Number(item.SellingPrice)||0,
+
+cp:Number(item.CostPrice)||0,
+
+qty:Number(item.Quantity)||0
+
+});
+
+imported++;
+
+}
+
+toast(imported+" Products Imported","success");
+
+renderStock();
+
+};
+
+reader.readAsArrayBuffer(file);
+
+}catch(err){
+
+console.error(err);
+
+toast("Import Failed","error");
+
+}
+
 }
 
 function confirmAction(msg, onYes) {
@@ -1446,6 +1816,10 @@ function renderBillingUI() {
             <div class="search-results" id="searchResults"></div>
           </div>
         </div>
+        <button class="btn btn-primary" onclick="showBarcodeScanner()">
+    <i class="fas fa-barcode"></i> Scan Barcode
+</button>
+        
         <div class="card">
           <h3 class="mb-10"><i class="fas fa-cart-shopping"></i> Cart (${cart.length} items)</h3>
           ${cart.length === 0 ? '<div class="empty-state"><i class="fas fa-cart-plus"></i><p>Cart is empty</p></div>' : cart.map((c, i) => `
@@ -2884,10 +3258,11 @@ async function unlockAdmin() {
   const pass = $('adminPass')?.value;
 
   try {
-    const doc = await db.collection("config").doc("admin").get();
-    if (!doc.exists) return toast("Admin config missing", "error");
+    const doc = await db.collection("adminSettings").doc("main").get();
 
-    const realPin = doc.data().adminPin;
+if (!doc.exists) return toast("Admin settings missing", "error");
+
+const realPin = doc.data().adminPassword;
 
     if (pass === realPin) {
       adminUnlocked = true;
@@ -3095,6 +3470,132 @@ auth.onAuthStateChanged(async (user) => {
 // INITIAL RENDER
 // ============================================================
 renderLogin();
+let html5QrCode = null;
+
+function showBarcodeScanner(){
+
+document.getElementById("barcodeModal").style.display="flex";
+
+startBarcodeScanner();
+
+}
+
+function closeBarcodeScanner(){
+
+if(html5QrCode){
+
+html5QrCode.stop()
+.then(()=>html5QrCode.clear())
+.catch(()=>{});
+
+}
+
+document.getElementById("barcodeModal").style.display="none";
+
+}
+async function startBarcodeScanner(){
+
+if(html5QrCode){
+try{
+await html5QrCode.stop();
+await html5QrCode.clear();
+}catch(e){}
+}
+
+html5QrCode = new Html5Qrcode("reader");
+
+try{
+
+await html5QrCode.start(
+
+{
+facingMode:"environment"
+},
+
+{
+fps:10,
+qrbox:{width:250,height:250}
+},
+
+(decodedText)=>{
+
+closeBarcodeScanner();
+
+toast("Barcode : "+decodedText,"success");
+
+console.log("Scanned:",decodedText);
+
+// NEXT STEP:
+// Yahan Firebase se product search hoga.
+const item = billingStock.find(p => String(p.barcode) === String(decodedText));
+
+if (item) {
+    addToCart(item.id);
+    toast(item.name + " added to cart", "success");
+} else {
+    toast("Product not found", "error");
+}
+},
+
+(errorMessage)=>{
+
+// Ignore scan errors
+
+}
+
+);
+
+}catch(err){
+
+console.error(err);
+
+toast("Camera open failed","error");
+
+}
+
+}
 </script>
+<!-- Barcode Scanner Modal -->
+<div id="barcodeModal"
+style="
+display:none;
+position:fixed;
+top:0;
+left:0;
+width:100%;
+height:100%;
+background:rgba(0,0,0,.8);
+z-index:99999;
+justify-content:center;
+align-items:center;">
+
+<div style="
+background:#fff;
+width:95%;
+max-width:420px;
+border-radius:12px;
+padding:15px;
+text-align:center;">
+
+<h3 style="margin-bottom:10px;">
+<i class="fas fa-barcode"></i>
+Scan Product Barcode
+</h3>
+
+<div id="reader"
+style="
+width:100%;
+min-height:300px;">
+</div>
+
+<button
+class="btn btn-danger"
+style="margin-top:15px;width:100%;"
+onclick="closeBarcodeScanner()">
+Close Scanner
+</button>
+
+</div>
+</div>
 </body>
   </html>
